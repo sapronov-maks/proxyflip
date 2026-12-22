@@ -1,0 +1,18 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><link rel="stylesheet" href="style.css"><title>Настройки ProxyFlip</title>
+<body class="settings">
+<header><img src="48.png" width="36">ProxyFlip<button id="export">Экспорт JSON</button><button id="import">Импорт</button><input type="file" id="file" accept=".json" hidden></header>
+<section><h2>Прокси</h2><p>Выберите активный сервер кружком слева. Проверка отправляет запрос через указанный прокси на api.ipify.org.</p>
+<div id="servers"></div>
+<button id="addServer">＋ Добавить прокси</button>
+<p>В поле «Сервер» можно вставить <code>хост:порт</code> или ссылку вида <code>http://логин:пароль@хост:порт</code>. Без протокола сохранится выбранный тип прокси.</p>
+<p>Для HTTP и HTTPS можно указать логин и пароль. SOCKS5 в Chrome работает только без авторизации. Данные входа сохраняются локально без шифрования и не входят в экспорт. При HTTP сервер может получить их по незащищённому каналу.</p>
+<label><input type="checkbox" id="auto"> Автоматически менять активный прокси при сбое</label>
+<p>Проверка раз в 3 минуты. Закреплённые серверы не меняются. При сбое проверки может смениться внешний IP.</p></section>
+<section><h2>Сайты</h2>
+<select id="list"><option value="sites">Через прокси · режим «Только выбранные сайты»</option><option value="except">Напрямую · режим «Всё через прокси»</option></select>
+<textarea id="domains" placeholder="Домены или ссылки через пробел или с новой строки"></textarea>
+<div class="row"><label><input id="sub" type="checkbox" checked> С поддоменами</label><button id="addSites">＋ Добавить в список</button></div>
+<input id="search" type="search" placeholder="Поиск по домену">
+<div id="rules"></div></section>
+<footer><output></output><button id="save" class="main">Сохранить</button></footer>
+<script type="module" src="ui.js"></script></body></html>

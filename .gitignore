@@ -1,0 +1,9 @@
+extension/preset.json
+/docs/LOG*.md
+/docs/BUGS.md
+/ProxyFlip*.json
+.env
+.env.*
+*.pem
+*.key
+*.log
