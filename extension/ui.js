@@ -32,7 +32,7 @@ function authFields(s){
   box.open=!base.servers.some(x=>x.id===s.id)||!!draft&&!draft.remove
   return box
 }
-import {removeServer,validate,domain,route,match,toggle} from './rules.js'
+import {removeServer,validate,domain,route,match,toggle,ruleHost} from './rules.js'
 const $=id=>document.getElementById(id)
 function report(msg,err=false){
   const out=document.querySelector('output')
@@ -52,7 +52,7 @@ function run(fn){
     finally{document.body.inert=false}
   }
 }
-let c,base,tab,h=''
+let c,base,tab,page='',h=''
 function set(data){c=data;base=structuredClone(data)}
 function choices(el,id,common=false){
   el.replaceChildren()
@@ -70,6 +70,7 @@ async function test(id){
   report(r.failed?'Нет ответа через прокси':r.ip+' · '+r.ms+' мс',!!r.failed)
 }
 function popup(){
+  h=page&&ruleHost(c,page)
   $('mode').value=c.mode
   const empty=!c.servers.length
   $('empty').hidden=!empty
@@ -82,7 +83,7 @@ function popup(){
   if($('current').hidden)return
   if(/^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|169\.254\.\d+\.\d+)$/.test(h)){ $('current').hidden=true;return }
   $('host').textContent=h
-  const all=c.mode==='all',r=match(all?c.except:c.sites,h),id=route(c,h)
+  const all=c.mode==='all',r=match(all?c.except:c.sites,h),id=route(c,page)
   $('status').textContent=(id?'Через '+c.servers.find(s=>s.id===id).name:'Напрямую')+(r&&r.host!==h?' · правило '+r.host:'')
   $('specific').hidden=all
   choices($('pin'),r?.id||'',true)
@@ -92,8 +93,9 @@ function popup(){
 }
 async function startPopup(){
   tab=(await chrome.tabs.query({active:true,currentWindow:true}))[0]
-  if(/^https?:/.test(tab?.url))try{h=domain(tab.url)}catch{}
+  if(/^https?:/.test(tab?.url))try{page=domain(tab.url)}catch{}
   popup()
+  if(c.mode!=='off'&&(await chrome.proxy.settings.get({})).levelOfControl!=='controlled_by_this_extension')report('Прокси управляет другое расширение или политика Chrome. ProxyFlip сейчас не действует.',true)
   $('options').onclick=$('openSettings').onclick=()=>chrome.runtime.openOptionsPage()
   const reload=async()=>{
     popup()

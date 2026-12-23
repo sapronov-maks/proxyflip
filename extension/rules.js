@@ -36,13 +36,17 @@ export function validate(c){
   return c
 }
 export function match(list,h){
-  return list.find(r=>r.on&&(h===r.host||r.sub&&h.endsWith('.'+r.host)))
+  return list.find(r=>r.on&&(h===r.host||h==='www.'+r.host||r.sub&&h.endsWith('.'+r.host)))
 }
 export function route(c,h){
   if(!h||/^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\])$/.test(h))return ''
   if(c.mode==='all')return match(c.except,h)?'':c.active
   const r=c.mode==='sites'&&match(c.sites,h)
   return r?r.id||c.active:''
+}
+export function ruleHost(c,h){
+  const list=c.mode==='all'?c.except:c.sites
+  return list.some(r=>r.host===h)?h:h.replace(/^www\.(?=[^.]+\.)/,'')
 }
 export function toggle(c,h,sub=true,id=''){
   if(c.mode!=='all')c.mode='sites'

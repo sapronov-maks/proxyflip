@@ -1,6 +1,6 @@
 import {registerAuth,updateAuth} from './auth.js'
 registerAuth()
-import {initial,validate,pac,route,domain,toggle} from './rules.js'
+import {initial,validate,pac,route,domain,toggle,ruleHost} from './rules.js'
 const settings=chrome.proxy.settings
 const read=async()=> (await chrome.storage.local.get('config')).config||structuredClone(initial)
 let queue=Promise.resolve()
@@ -21,14 +21,19 @@ function host(url){
   try{if(/^https?:/.test(url))return domain(url)}catch{}
   return ''
 }
-async function badge(tab,c){
+const lost=async c=>c.mode!=='off'&&(await settings.get({})).levelOfControl!=='controlled_by_this_extension'
+async function badge(tab,c,gone){
+  gone??=await lost(c)
   const id=route(c,host(tab.url))
   const failed=id&&(await chrome.storage.session.get('bad')).bad?.includes(id)
-  const [text,color]=failed?['!','#cf3948']:id?c.mode==='all'?['ALL','#3166d8']:['ON','#09835e']:['–','#747e8c']
+  const [text,color]=gone||failed?['!','#cf3948']:id?c.mode==='all'?['ALL','#3166d8']:['ON','#09835e']:['–','#747e8c']
   const tabId=tab.id
   await Promise.all([chrome.action.setBadgeText({tabId,text}),chrome.action.setBadgeBackgroundColor({tabId,color})]).catch(()=>{})
 }
-async function badges(c){await Promise.all((await chrome.tabs.query({})).map(t=>badge(t,c)))}
+async function badges(c){
+  const gone=await lost(c)
+  await Promise.all((await chrome.tabs.query({})).map(t=>badge(t,c,gone)))
+}
 async function save(c,old,changes=[]){
   validate(c)
   const {auth:stored=[]}=await chrome.storage.local.get('auth')
@@ -93,7 +98,7 @@ chrome.commands.onCommand.addListener((cmd,tab)=>serial(async()=>{
   if(cmd!=='toggle'||!host(tab?.url))return
   const old=await read(),c=structuredClone(old)
   if(!c.servers.length)return chrome.runtime.openOptionsPage()
-  toggle(c,host(tab.url))
+  toggle(c,ruleHost(c,host(tab.url)))
   await save(c,old)
   await chrome.tabs.reload(tab.id)
 }))
@@ -105,6 +110,12 @@ for(const event of [chrome.runtime.onStartup,chrome.runtime.onInstalled])event.a
   await schedule(c)
   await badges(c)
 }))
+let level=''
+settings.onChange.addListener(({levelOfControl})=>{
+  if(levelOfControl===level)return
+  level=levelOfControl
+  read().then(badges)
+})
 let probing=false, last=0
 chrome.proxy.onProxyError.addListener(e=>{
   if(probing||Date.now()-last<60000||!['net::ERR_PROXY_CONNECTION_FAILED','net::ERR_SOCKS_CONNECTION_FAILED','net::ERR_TUNNEL_CONNECTION_FAILED'].includes(e.error))return
