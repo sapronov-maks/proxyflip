@@ -1,127 +1,150 @@
-import {registerAuth,updateAuth} from './auth.js'
-registerAuth()
-import {initial,validate,pac,route,domain,toggle} from './rules.js'
-const settings=chrome.proxy.settings
-const read=async()=> (await chrome.storage.local.get('config')).config||structuredClone(initial)
+import {active,defaults,endpoint,initial,updateAuth,validate} from './model.js'
+import {applyRoute,controlProblem} from './route.js'
+import {listenAuth,loadLogins,setLogins} from './auth.js'
+import {checkServers,listenErrors,rejectCheck} from './check.js'
+import {setIcon} from './icon.js'
+
 let queue=Promise.resolve()
+let job=null
 function serial(fn){
-  const job=queue.then(fn)
-  queue=job.catch(console.warn)
-  return job
-}
-async function apply(c,probe){
-  if(c.mode==='off')return settings.clear({scope:'regular'})
-  const control=(await settings.get({})).levelOfControl
-  if(!['controllable_by_this_extension','controlled_by_this_extension'].includes(control))throw Error('Прокси управляется политикой Chrome или другим расширением')
-  const value=c.mode==='direct'&&!probe?{mode:'direct'}:{mode:'pac_script',pacScript:{mandatory:true,data:pac(c,probe)}}
-  await settings.set({value,scope:'regular'})
-  if((await settings.get({})).levelOfControl!=='controlled_by_this_extension')throw Error('Chrome не разрешил смену прокси')
-}
-function host(url){
-  try{if(/^https?:/.test(url))return domain(url)}catch{}
-  return ''
-}
-async function badge(tab,c){
-  const id=route(c,host(tab.url))
-  const failed=id&&(await chrome.storage.session.get('bad')).bad?.includes(id)
-  const [text,color]=failed?['!','#cf3948']:id?c.mode==='all'?['ALL','#3166d8']:['ON','#09835e']:['–','#747e8c']
-  const tabId=tab.id
-  await Promise.all([chrome.action.setBadgeText({tabId,text}),chrome.action.setBadgeBackgroundColor({tabId,color})]).catch(()=>{})
-}
-async function badges(c){await Promise.all((await chrome.tabs.query({})).map(t=>badge(t,c)))}
-async function save(c,old,changes=[]){
-  validate(c)
-  const {auth:stored=[]}=await chrome.storage.local.get('auth')
-  const auth=updateAuth(c,stored,changes)
-  try{
-    await apply(c)
-    await chrome.storage.local.set({config:c,auth})
-    await schedule(c)
-  }catch(e){await apply(old).catch(()=>{});throw e}
-  if(changes.length||JSON.stringify(old.servers)!==JSON.stringify(c.servers))await chrome.storage.session.remove(['bad','good'])
-  await badges(c)
-  return c
-}
-async function check(c,id){
-  if(c.mode==='off')throw Error('Сначала выберите режим работы ProxyFlip')
-  if(!c.servers.some(s=>s.id===id))throw Error('Прокси не найден')
-  const start=Date.now()
-  let result
-  try{
-    probing=true
-    await apply(c,id)
-    try{
-      const response=await fetch('https://api.ipify.org/?format=json&r='+crypto.randomUUID(),{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(6000)})
-      const {ip}=await response.json()
-      if(!response.ok||!/^([0-9.]+|[a-f0-9:]+)$/i.test(ip))throw Error()
-      result={ip,ms:Date.now()-start}
-    }catch{result={failed:true}}
-  }finally{probing=false;await apply(c)}
-  const bad=new Set((await chrome.storage.session.get('bad')).bad)
-  if(result.failed)bad.add(id)
-  else bad.delete(id)
-  const good=new Set((await chrome.storage.session.get('good')).good)
-  if(result.failed)good.delete(id)
-  else good.add(id)
-  await chrome.storage.session.set({bad:[...bad],good:[...good]})
-  await badges(c)
+  const result=queue.then(fn)
+  queue=result.catch(()=>{})
   return result
 }
-async function switchServer(c){
-  const i=c.servers.findIndex(s=>s.id===c.active)
-  for(let n=1;n<c.servers.length;n++){
-    const s=c.servers[(i+n)%c.servers.length]
-    const result=await check(c,s.id)
-    if(!result.failed)return save({...c,active:s.id},c)
-  }
-  throw Error('Нет другого прокси, прошедшего проверку')
+
+async function load(){
+  const {config,auth=[]}=await chrome.storage.local.get(['config','auth'])
+  return {config:validate(config??initial),auth}
 }
+
+async function loadOptions(){
+  return {...defaults,...(await chrome.storage.local.get('options')).options}
+}
+
+async function status(){
+  const {config}=await load()
+  if(config.mode==='off')return ['off','','ProxyFlip: без прокси']
+  const problem=await controlProblem()
+  if(problem)return ['bad','!','ProxyFlip: '+problem.toLowerCase()]
+  const server=active(config),key='check:'+server.id
+  const saved=(await chrome.storage.local.get(key))[key]
+  const result=saved?.address===endpoint(server)?saved:null
+  const text=(await loadOptions()).country&&result?.country||'ON'
+  return [result?.failed?'bad':'on',text,'ProxyFlip: '+server.name+(result?.failed?', '+result.error:'')]
+}
+
+// Chrome сообщает о смене прокси раньше, чем сохранены настройки: показываем только самый поздний ответ.
+let latest=0
+async function showStatus(){
+  const turn=++latest
+  const look=await status()
+  if(turn===latest)await setIcon(...look)
+}
+
+// Без прокси скрывать нечего, поэтому защита действует только вместе с ним.
+async function protectCalls(config){
+  const policy=chrome.privacy.network.webRTCIPHandlingPolicy
+  if(config.mode==='all'&&(await loadOptions()).rtc)await policy.set({scope:'regular',value:'disable_non_proxied_udp'})
+  else await policy.clear({scope:'regular'})
+}
+
+async function reloadTab(){
+  const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true})
+  if(tab&&/^https?:/.test(tab.url??''))await chrome.tabs.reload(tab.id)
+}
+
+async function save(m){
+  const {config:old,auth}=await load()
+  if(JSON.stringify(validate(m.base))!==JSON.stringify(old))throw Error('Настройки изменились в другом окне. Обновите страницу.')
+  const config=validate(m.config)
+  const next=updateAuth(config,auth,m.changes??[])
+  const changed=config.mode!==old.mode||config.mode==='all'&&endpoint(active(config))!==endpoint(active(old))
+  // Сначала логины, потом маршрут: к первому запросу через прокси ответ уже готов.
+  await loadLogins()
+  setLogins(config,next)
+  if(changed)await applyRoute(config)
+  try{
+    await chrome.storage.local.set({config,auth:next})
+  }catch(e){
+    setLogins(old,auth)
+    if(changed)await applyRoute(old)
+    throw e
+  }
+  const expired=old.servers.filter(s=>!config.servers.some(x=>x.id===s.id&&endpoint(x)===endpoint(s))||
+    m.changes?.some(edit=>edit.id===s.id))
+  if(expired.length)await chrome.storage.local.remove(expired.map(s=>'check:'+s.id))
+  await protectCalls(config)
+  await showStatus()
+  if(changed&&(await loadOptions()).reload)await reloadTab()
+  return config
+}
+
+async function restore(){
+  const {config}=await chrome.storage.local.get('config')
+  const c=validate(config??initial)
+  if(config&&JSON.stringify(config)!==JSON.stringify(c)){
+    const update={config:c}
+    if(config.sites?.length||config.except?.length)update.previousRules={sites:config.sites,except:config.except}
+    await chrome.storage.local.set(update)
+  }
+  await protectCalls(c)
+  try{await applyRoute(c)}finally{await showStatus()}
+}
+
+async function check(ids){
+  job?.abort()
+  const controller=job=new AbortController()
+  try{
+    await serial(async()=>{
+      if(controller.signal.aborted)return
+      const {config}=await load()
+      await loadLogins()
+      await checkServers(config,ids,controller.signal)
+    })
+  }finally{
+    if(job===controller)job=null
+    await showStatus()
+  }
+}
+
+const actions={
+  read:async()=>({config:(await load()).config,problem:await controlProblem()}),
+  login:async m=>{
+    const entry=(await load()).auth.find(a=>a.id===m.id)
+    return entry?{username:entry.username,password:entry.password}:null
+  },
+  check:m=>check(m.ids),
+  stop:async()=>{job?.abort()},
+  options:async m=>{
+    await chrome.storage.local.set({options:{...await loadOptions(),...m.options}})
+    await protectCalls((await load()).config)
+    await showStatus()
+  },
+  // Сохранение прерывает проверку, поэтому непроверенные серверы проверяются после него.
+  save:async m=>{
+    const progress=job?(await chrome.storage.session.get('progress')).progress:null
+    job?.abort()
+    const ids=new Set([...m.check??[],...progress?.left??[]])
+    try{return await serial(()=>save(m))}
+    finally{if(ids.size)check([...ids]).catch(console.warn)}
+  }
+}
+
+listenAuth(rejectCheck)
+listenErrors()
 chrome.runtime.onMessage.addListener((m,_,reply)=>{
-  serial(async()=>{
-    const c=await read()
-    if(m.action==='read')return c
-    if(m.action==='check')return check(c,m.id)
-    if(m.action==='switch')return switchServer(c)
-    if(m.action==='save'){
-      if(JSON.stringify(m.base)!==JSON.stringify(c))throw Error('Настройки уже изменились. Обновите страницу.')
-      return save(m.config,c,m.changes)
-    }
-  }).then(data=>reply({data}),e=>reply({error:e.message}))
+  const action=Object.hasOwn(actions,m.action)?actions[m.action]:async()=>{throw Error('Неизвестная команда')}
+  action(m).then(data=>reply({data}),e=>reply({error:e.message}))
   return true
 })
-chrome.commands.onCommand.addListener((cmd,tab)=>serial(async()=>{
-  if(cmd!=='toggle'||!host(tab?.url))return
-  const old=await read(),c=structuredClone(old)
-  if(!c.servers.length)return chrome.runtime.openOptionsPage()
-  toggle(c,host(tab.url))
-  await save(c,old)
-  await chrome.tabs.reload(tab.id)
-}))
-chrome.tabs.onUpdated.addListener((id,change,t)=>{if(change.url)read().then(c=>badge(t,c))})
-chrome.tabs.onActivated.addListener(({tabId})=>chrome.tabs.get(tabId).then(async t=>badge(t,await read())).catch(()=>{}))
-for(const event of [chrome.runtime.onStartup,chrome.runtime.onInstalled])event.addListener(()=>serial(async()=>{
-  const c=await read()
-  await apply(c)
-  await schedule(c)
-  await badges(c)
-}))
-let probing=false, last=0
-chrome.proxy.onProxyError.addListener(e=>{
-  if(probing||Date.now()-last<60000||!['net::ERR_PROXY_CONNECTION_FAILED','net::ERR_SOCKS_CONNECTION_FAILED','net::ERR_TUNNEL_CONNECTION_FAILED'].includes(e.error))return
-  last=Date.now()
-  serial(async()=>{
-    const c=await read()
-    if(['sites','all'].includes(c.mode)&&(await check(c,c.active)).failed&&c.auto)await switchServer(c)
-  })
-})
-async function schedule(c){
-  if(c.auto&&['sites','all'].includes(c.mode)){
-    if(!await chrome.alarms.get('health'))await chrome.alarms.create('health',{periodInMinutes:3})
-  }else await chrome.alarms.clear('health')
-}
-chrome.alarms.onAlarm.addListener(({name})=>{
-  if(name==='health')serial(async()=>{
-    const c=await read()
-    if(c.auto&&['sites','all'].includes(c.mode)&&(await check(c,c.active)).failed)await switchServer(c)
-  })
-})
+chrome.proxy.settings.onChange.addListener(()=>showStatus().catch(console.warn))
+for(const event of [chrome.runtime.onStartup,chrome.runtime.onInstalled])event.addListener(()=>serial(restore).catch(console.warn))
+
+// Chrome мог остановить фоновый процесс посреди проверки: вернуть обычный маршрут.
+serial(async()=>{
+  if((await chrome.storage.session.get('probing')).probing){
+    await applyRoute((await load()).config)
+    await chrome.storage.session.remove(['probing','progress'])
+  }
+  await showStatus()
+}).catch(console.warn)

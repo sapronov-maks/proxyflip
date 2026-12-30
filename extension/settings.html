@@ -1,18 +1,40 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><link rel="stylesheet" href="style.css"><title>Настройки ProxyFlip</title>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Настройки ProxyFlip</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="settings.js"></script>
+</head>
 <body class="settings">
-<header><img src="48.png" width="36">ProxyFlip<button id="export">Экспорт JSON</button><button id="import">Импорт</button><input type="file" id="file" accept=".json" hidden></header>
-<section><h2>Прокси</h2><p>Выберите активный сервер кружком слева. Проверка отправляет запрос через указанный прокси на api.ipify.org.</p>
-<div id="servers"></div>
-<button id="addServer">＋ Добавить прокси</button>
-<p>В поле «Сервер» можно вставить <code>хост:порт</code> или ссылку вида <code>http://логин:пароль@хост:порт</code>. Без протокола сохранится выбранный тип прокси.</p>
-<p>Для HTTP и HTTPS можно указать логин и пароль. SOCKS5 в Chrome работает только без авторизации. Данные входа сохраняются локально без шифрования и не входят в экспорт. При HTTP сервер может получить их по незащищённому каналу.</p>
-<label><input type="checkbox" id="auto"> Автоматически менять активный прокси при сбое</label>
-<p>Проверка раз в 3 минуты. Закреплённые серверы не меняются. При сбое проверки может смениться внешний IP.</p></section>
-<section><h2>Сайты</h2>
-<select id="list"><option value="sites">Через прокси · режим «Только выбранные сайты»</option><option value="except">Напрямую · режим «Всё через прокси»</option></select>
-<textarea id="domains" placeholder="Домены или ссылки через пробел или с новой строки"></textarea>
-<div class="row"><label><input id="sub" type="checkbox" checked> С поддоменами</label><button id="addSites">＋ Добавить в список</button></div>
-<input id="search" type="search" placeholder="Поиск по домену">
-<div id="rules"></div></section>
-<footer><output></output><button id="save" class="main">Сохранить</button></footer>
-<script type="module" src="ui.js"></script></body></html>
+  <main>
+    <h1>Настройки</h1>
+    <section>
+      <h2>Переключение</h2>
+      <div class="group">
+        <div class="option"><div><h3 id="l1">Обновлять открытую страницу</h3><p>Только текущую. Несохранённый текст на ней пропадёт.</p></div><button class="switch" role="switch" aria-labelledby="l1" data-option="reload"></button></div>
+        <div class="option"><div><h3 id="l2">Проверять новые прокси сразу</h3><p>После добавления узнаем страну и скорость.</p></div><button class="switch" role="switch" aria-labelledby="l2" data-option="probe"></button></div>
+        <div class="option"><div><h3 id="l3">Показывать страну на значке</h3><p>DE, US и так далее. Если выключить, будет просто ON.</p></div><button class="switch" role="switch" aria-labelledby="l3" data-option="country"></button></div>
+      </div>
+    </section>
+    <section>
+      <h2>Защита</h2>
+      <div class="group">
+        <div class="option"><div><h3 id="l4">Не раскрывать настоящий IP в звонках</h3><p>Закрывает утечку WebRTC, пока включён прокси. Звонки могут работать хуже.</p></div><button class="switch" role="switch" aria-labelledby="l4" data-option="rtc"></button></div>
+        <div class="option"><div><h3 id="incognito"></h3><p id="incognitoText"></p></div><button id="allow" class="text">Открыть карточку</button></div>
+      </div>
+    </section>
+    <section>
+      <h2>Список прокси</h2>
+      <div class="group">
+        <div class="option"><div><h3>Сохранить в файл</h3><p>Без логинов и паролей.</p></div><button id="export" class="text">Сохранить</button></div>
+        <div class="option"><div><h3>Загрузить из файла</h3><p>Заменит текущий список.</p></div><button id="import" class="text">Выбрать файл</button><input id="file" type="file" accept=".json" hidden></div>
+        <div class="option"><div><h3>Удалить все прокси</h3><p>Вместе с паролями, из этого профиля Chrome.</p></div><button id="clear" class="text danger">Удалить все</button></div>
+      </div>
+    </section>
+    <output id="result"></output>
+    <p class="foot">Пароли лежат в профиле Chrome без шифрования. Проверка спрашивает IP и страну у Cloudflare и api.country.is, пароли туда не уходят.</p>
+  </main>
+</body>
+</html>

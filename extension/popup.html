@@ -1,13 +1,69 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><link rel="stylesheet" href="style.css"><title>ProxyFlip</title>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>ProxyFlip</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="popup.js"></script>
+</head>
 <body class="popup">
-<header><img src="48.png" width="32">ProxyFlip<button id="options" title="Настройки">⚙ Настройки</button></header>
-<section><label>Режим Chrome<select id="mode"><option value="off">Не управлять прокси</option><option value="direct">Всё напрямую</option><option value="sites">Только выбранные сайты</option><option value="all">Всё через прокси</option></select></label></section>
-<section id="empty" hidden><p>Прокси пока нет.</p><button class="main" id="openSettings">Добавить прокси в настройках</button></section>
-<section id="selector"><label>Активный прокси<select id="active"></select></label>
-<div class="row"><button id="check">Проверить IP</button><button id="switch">Сменить на рабочий</button></div></section>
-<section id="current"><b id="host"></b><p id="status"></p>
-<div id="specific"><label>Прокси сайта<select id="pin"></select></label></div>
-<label id="subs"><input type="checkbox" id="sub" checked> Включая поддомены</label>
-<button class="main" id="toggle"></button></section>
-<output></output>
-<script type="module" src="ui.js"></script></body></html>
+  <svg hidden>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7.5h9M19 7.5h1M4 16.5h1M11 16.5h9"/><circle cx="16" cy="7.5" r="2.75"/><circle cx="8" cy="16.5" r="2.75"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6L20.5 8.5M20.5 3.5v5h-5"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 20 1-4.5L16.2 4.300a1.8 1.8 0 0 1 2.5 0l1 1a1.8 1.8 0 0 1 0 2.500L8.5 19 4 20ZM14 6.500l3.5 3.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.500c4.5 4.7 4.5 12.3 0 17M12 3.500c-4.5 4.7-4.5 12.3 0 17"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.800v5M12 16v.100"/></symbol>
+  </svg>
+
+  <header id="band">
+    <span id="mark" aria-hidden="true"></span>
+    <div aria-live="polite"><h1 id="title" class="cut"></h1><p id="sub" class="cut"></p></div>
+    <button id="fix" hidden></button>
+  </header>
+
+  <section id="list" class="screen" hidden>
+    <div class="search"><svg><use href="#i-search"/></svg><input id="query" aria-label="Найти или вставить прокси" placeholder="Найти или вставить прокси" spellcheck="false" autocomplete="off"></div>
+    <div id="empty" class="empty">
+      <h2>Вставьте прокси: Ctrl+V</h2>
+      <p>Один или сразу весь список, в любом из этих видов:</p>
+      <ul><li>203.0.113.10:8080</li><li>203.0.113.10:8080:логин:пароль</li><li>http://логин:пароль@203.0.113.10:8080</li></ul>
+    </div>
+    <div id="rows"></div>
+    <div id="removed" class="bar" role="status" hidden><span>Прокси удалён</span><button id="undo">Вернуть</button></div>
+  </section>
+
+  <section id="paste" class="screen" hidden>
+    <div class="head"><button class="icon" data-back aria-label="Назад" title="Назад"><svg><use href="#i-back"/></svg></button><h2 id="found"></h2></div>
+    <div id="parsed" class="scroll"></div>
+    <div id="pasteType" class="kindRow"><span class="label">Тип, если он не указан в строке</span><div id="pasteKinds" class="kinds" role="group" aria-label="Тип, если он не указан"></div></div>
+    <div class="actions"><button id="add" class="primary"></button></div>
+  </section>
+
+  <form id="edit" class="screen" autocomplete="off" hidden>
+    <div class="head"><button type="button" class="icon" data-back aria-label="Назад" title="Назад"><svg><use href="#i-back"/></svg></button><h2 id="heading"></h2><button type="button" id="remove" class="text danger">Удалить</button></div>
+    <div class="scroll">
+      <div class="fields">
+        <div><div id="editKinds" class="kinds" role="group" aria-label="Тип"></div></div>
+        <label class="w4"><span class="label">Адрес</span><input name="host" placeholder="IP или домен" spellcheck="false"></label>
+        <label class="w2"><span class="label">Порт</span><input name="port" placeholder="8080" inputmode="numeric" maxlength="5"></label>
+        <label class="w3" data-login><span class="label">Логин</span><input name="username" placeholder="Если есть" spellcheck="false"></label>
+        <label class="w3" data-login><span class="label">Пароль</span><input name="password" type="password" autocomplete="new-password" placeholder="Если есть"></label>
+        <p id="socks" class="muted">Chrome не умеет SOCKS5 с паролем. Возьмите у провайдера HTTP-порт этого же прокси.</p>
+        <label><span class="label">Название</span><input name="name" placeholder="Необязательно"></label>
+      </div>
+    </div>
+    <div class="actions"><button id="save" class="primary">Сохранить</button></div>
+  </form>
+
+  <p id="message" role="alert" hidden></p>
+  <footer id="menu" class="menu">
+    <button id="check" class="text"><svg><use/></svg><span></span></button><span class="gap"> </span>
+    <button id="new" class="icon" aria-label="Добавить вручную" title="Добавить вручную"><svg><use href="#i-plus"/></svg></button>
+    <button id="settings" class="icon" aria-label="Настройки" title="Настройки"><svg><use href="#i-tune"/></svg></button>
+  </footer>
+</body>
+</html>

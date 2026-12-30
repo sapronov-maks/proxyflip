@@ -1,0 +1,2 @@
+golos-*.woff2 — Golos Text, SIL Open Font License 1.1, https://fonts.google.com/specimen/Golos+Text
+flags.woff2 — Twemoji Country Flags (TalkJS, MIT), графика Twemoji, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
